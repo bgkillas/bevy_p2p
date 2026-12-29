@@ -298,7 +298,7 @@ fn get_bytes(compression: Compression, compression_buffer: &mut Vec<u8>, bytes: 
             compression_buffer.truncate(new_len);
             if matches!(compression, Compression::TestCompression) {
                 info!(
-                    "compression test: {:08}, {:08}, {:04}",
+                    "compression test: {:08}, {:08}, {:.4}",
                     bytes.len(),
                     compression_buffer.len(),
                     compression_buffer.len() as f64 / bytes.len() as f64
@@ -322,14 +322,56 @@ async fn send_msg(
             send.write_all(compressed_len.as_bytes()).await?;
             send.write_all(compression_buffer).await?;
             send.write_all(len.as_bytes()).await?;
+            #[cfg(feature = "data_rate")]
+            send_data_rate(compression_buffer.len()).await;
         }
         Compression::None => {
             send.write_all(&[MESSAGE_UNCOMPRESSED]).await?;
             send.write_all(len.as_bytes()).await?;
             send.write_all(bytes).await?;
+            #[cfg(feature = "data_rate")]
+            send_data_rate(bytes.len()).await;
         }
     }
     Ok(())
+}
+#[cfg(feature = "data_rate")]
+const TIMER_RATE: u128 = 4;
+#[cfg(feature = "data_rate")]
+static SEND_TIMER: std::sync::LazyLock<Mutex<std::time::Instant>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::time::Instant::now()));
+#[cfg(feature = "data_rate")]
+static SEND_SIZE: std::sync::atomic::Atomic<usize> = std::sync::atomic::Atomic::<usize>::new(0);
+#[cfg(feature = "data_rate")]
+async fn send_data_rate(len: usize) {
+    let tmr = SEND_TIMER.lock().await;
+    if tmr.elapsed().as_millis() > TIMER_RATE * 1000 {
+        let val = SEND_SIZE.swap(len, std::sync::atomic::Ordering::Relaxed);
+        info!(
+            "sending {:.4} bytes per second",
+            val as f64 / tmr.elapsed().as_secs_f64()
+        );
+    } else {
+        SEND_SIZE.fetch_add(len, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+#[cfg(feature = "data_rate")]
+static RECV_TIMER: std::sync::LazyLock<Mutex<std::time::Instant>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::time::Instant::now()));
+#[cfg(feature = "data_rate")]
+static RECV_SIZE: std::sync::atomic::Atomic<usize> = std::sync::atomic::Atomic::<usize>::new(0);
+#[cfg(feature = "data_rate")]
+async fn recv_data_rate(len: usize) {
+    let tmr = RECV_TIMER.lock().await;
+    if tmr.elapsed().as_millis() > TIMER_RATE * 1000 {
+        let val = RECV_SIZE.swap(len, std::sync::atomic::Ordering::Relaxed);
+        info!(
+            "receiving {:.4} bytes per second",
+            val as f64 / tmr.elapsed().as_secs_f64()
+        );
+    } else {
+        RECV_SIZE.fetch_add(len, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 struct Protocol<T: P2PMessage> {
     pub sender: Sender<(Connection, SendStream, bool)>,
@@ -404,6 +446,8 @@ async fn receive_messege<'a, T: Decode<'a>>(
     let len = read_u32(recv).await? as usize;
     recv_buffer.resize(len, 0);
     recv.read_exact(recv_buffer).await?;
+    #[cfg(feature = "data_rate")]
+    recv_data_rate(len).await;
     Ok(match is_compressed {
         MESSAGE_UNCOMPRESSED => buffer.decode(recv_buffer).unwrap(),
         MESSAGE_COMPRESSED => {

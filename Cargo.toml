@@ -9,6 +9,7 @@ repository = "https://github.com/bgkillas/bevy_p2p"
 [features]
 default=[]
 steam=["dep:steamworks"]
+data_rate=[]
 
 [dependencies]
 steamworks = {version = "0.13.1", optional = true}
