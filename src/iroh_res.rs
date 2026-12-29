@@ -1,12 +1,11 @@
 use crate::coder::DataCoderBoxId;
 use crate::events::{Binded, ConnectFailed, PeerConnected, PeerDisconnected};
-use crate::message::{MessageReceived, P2PMessage};
+use crate::message::{Message, Messages, P2PMessage};
 use crate::runtime::Runtime;
 use bevy_ecs::event::Event;
-use bevy_ecs::message::MessageWriter;
 use bevy_ecs::observer::On;
 use bevy_ecs::resource::Resource;
-use bevy_ecs::system::{Commands, If, In, Res};
+use bevy_ecs::system::{Commands, If, In, Res, ResMut};
 use bevy_ecs::world::World;
 use bevy_log::info;
 use bimap::BiHashMap;
@@ -295,7 +294,7 @@ fn get_bytes(compression: Compression, compression_buffer: &mut Vec<u8>, bytes: 
         Compression::Compressed | Compression::TestCompression => {
             let max_len = get_maximum_output_size(bytes.len());
             compression_buffer.resize(max_len, 0);
-            let new_len = lz4_flex::compress_into(bytes, compression_buffer).unwrap();
+            let new_len = lz4_flex::block::compress_into(bytes, compression_buffer).unwrap();
             compression_buffer.truncate(new_len);
             if matches!(compression, Compression::TestCompression) {
                 info!(
@@ -410,7 +409,8 @@ async fn receive_messege<'a, T: Decode<'a>>(
         MESSAGE_COMPRESSED => {
             let uncompressed_len = read_u32(recv).await? as usize;
             compression_buffer.resize(uncompressed_len, 0);
-            let uncompressed = lz4_flex::decompress_into(recv_buffer, compression_buffer).unwrap();
+            let uncompressed =
+                lz4_flex::block::decompress_into(recv_buffer, compression_buffer).unwrap();
             assert_eq!(uncompressed, uncompressed_len);
             buffer.decode(compression_buffer).unwrap()
         }
@@ -431,7 +431,7 @@ impl<T: P2PMessage> ProtocolHandler for Protocol<T> {
     }
 }
 pub(crate) fn receive_messages<T: P2PMessage>(
-    mut writer: MessageWriter<MessageReceived<T>>,
+    mut writer: ResMut<Messages<T>>,
     iroh: If<Res<IrohResource<T>>>,
     runtime: Res<Runtime>,
     mut commands: Commands,
@@ -441,7 +441,7 @@ pub(crate) fn receive_messages<T: P2PMessage>(
         clone.lock().await.update().await;
     });
     while let Ok((peer, message)) = iroh.messages.try_recv() {
-        writer.write(MessageReceived { peer, message });
+        writer.messages.push(Message { peer, message });
     }
     while let Ok(peer) = iroh.peer_disconnects.try_recv() {
         commands.trigger(PeerDisconnected { peer });

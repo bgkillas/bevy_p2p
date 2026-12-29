@@ -1,16 +1,15 @@
 use bevy::MinimalPlugins;
 use bevy::app::{App, FixedUpdate};
 use bevy_app::{PluginGroup, ScheduleRunnerPlugin};
-use bevy_ecs::message::PopulatedMessageReader;
 use bevy_ecs::observer::On;
 use bevy_ecs::resource::Resource;
-use bevy_ecs::system::{Commands, Local, Res};
+use bevy_ecs::system::{Commands, Local, Res, ResMut};
 use bevy_log::LogPlugin;
 use bevy_p2p::bitcode::{Decode, Encode};
 use bevy_p2p::events::{Binded, ConnectFailed, PeerConnected, PeerDisconnected};
 use bevy_p2p::iroh::EndpointId;
 use bevy_p2p::iroh_res::{Compression, IrohBind, IrohConnect, IrohResource};
-use bevy_p2p::message::{MessageReceived, Net};
+use bevy_p2p::message::{Messages, Net};
 use bevy_p2p::plugin::P2PPlugin;
 use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Write, stdin};
@@ -86,8 +85,8 @@ fn update(net: Net<Msg>, rx: Res<Lines>, mut compressed: Local<bool>) {
         );
     }
 }
-fn receive_message(mut reader: PopulatedMessageReader<MessageReceived<Msg>>) {
-    for msg in reader.read() {
+fn receive_message(mut reader: ResMut<Messages<Msg>>) {
+    for msg in reader.messages.drain(..) {
         match &msg.message {
             Msg::Chat(str) => {
                 println!("{}: {str}", msg.peer.fmt_short());

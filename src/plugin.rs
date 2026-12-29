@@ -1,5 +1,5 @@
 use crate::iroh_res::{on_bind, on_connect, on_unbind, receive_messages};
-use crate::message::{MessageReceived, P2PMessage};
+use crate::message::{Messages, P2PMessage};
 use crate::runtime::{Runtime, run_tasks};
 use bevy_app::{App, FixedFirst, FixedPreUpdate, Plugin};
 use std::marker::PhantomData;
@@ -32,7 +32,7 @@ impl<T: P2PMessage> Plugin for P2PPlugin<T> {
             }
             Err(err) => bevy_log::warn!("{err}"),
         }
-        app.add_message::<MessageReceived<T>>();
+        app.init_resource::<Messages<T>>();
         app.init_resource::<Runtime>();
         app.add_systems(FixedFirst, run_tasks);
         app.add_systems(FixedPreUpdate, receive_messages::<T>);
