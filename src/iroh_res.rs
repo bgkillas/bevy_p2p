@@ -57,6 +57,7 @@ struct PeerRelay {
 }
 const MESSAGE_UNCOMPRESSED: u8 = 0;
 const MESSAGE_COMPRESSED: u8 = 1;
+const MESSAGE_CLOSE_CONNECTION: u8 = 255;
 #[derive(Clone, Copy)]
 pub enum Compression {
     TestCompression,
@@ -136,6 +137,13 @@ fn remove_iroh<T: P2PMessage, E: Debug>(In(res): In<Result<(), E>>, mut commands
     commands.remove_resource::<IrohResource<T>>();
 }
 impl<T: P2PMessage> IrohResource<T> {
+    pub async fn close(&self) {
+        let mut inner = self.inner.lock().await;
+        for (_, conn) in inner.connections.values_mut() {
+            send_close(conn).await.unwrap();
+        }
+        inner.router.endpoint().close().await;
+    }
     pub async fn bind(alpn: &'static [u8]) -> Result<Self, BindError> {
         let endpoint = Endpoint::bind(N0).await?;
         let my_id = EndpointId::from(endpoint.id());
@@ -308,6 +316,9 @@ fn get_bytes(compression: Compression, compression_buffer: &mut Vec<u8>, bytes: 
         Compression::None => {}
     }
 }
+async fn send_close(send: &mut SendStream) -> Result<(), WriteError> {
+    send.write_all(&[MESSAGE_CLOSE_CONNECTION]).await
+}
 async fn send_msg(
     send: &mut SendStream,
     compression: Compression,
@@ -423,18 +434,23 @@ async fn receive<T: P2PMessage>(
         &mut recv_buffer,
         &mut compression_buffer,
     )
-    .await?;
+    .await?
+    .unwrap();
     if !relay.peers.is_empty() {
         peer_relay.send(relay.peers).unwrap();
     }
     loop {
-        let val = receive_messege(
+        let Some(val) = receive_messege(
             &mut recv,
             &mut buffer,
             &mut recv_buffer,
             &mut compression_buffer,
         )
-        .await?;
+        .await?
+        else {
+            //TODO
+            return Ok(());
+        };
         send.send((peer, val)).unwrap();
     }
 }
@@ -443,7 +459,7 @@ async fn receive_messege<'a, T: Decode<'a>>(
     buffer: &mut Buffer,
     recv_buffer: &'a mut Vec<u8>,
     compression_buffer: &'a mut Vec<u8>,
-) -> Result<T, ReadExactError> {
+) -> Result<Option<T>, ReadExactError> {
     let is_compressed = read_u8(recv).await?;
     let len = read_u32(recv).await? as usize;
     recv_buffer.resize(len, 0);
@@ -451,15 +467,16 @@ async fn receive_messege<'a, T: Decode<'a>>(
     #[cfg(feature = "data_rate")]
     recv_data_rate(len).await;
     Ok(match is_compressed {
-        MESSAGE_UNCOMPRESSED => buffer.decode(recv_buffer).unwrap(),
+        MESSAGE_UNCOMPRESSED => Some(buffer.decode(recv_buffer).unwrap()),
         MESSAGE_COMPRESSED => {
             let uncompressed_len = read_u32(recv).await? as usize;
             compression_buffer.resize(uncompressed_len, 0);
             let uncompressed =
                 lz4_flex::block::decompress_into(recv_buffer, compression_buffer).unwrap();
             assert_eq!(uncompressed, uncompressed_len);
-            buffer.decode(compression_buffer).unwrap()
+            Some(buffer.decode(compression_buffer).unwrap())
         }
+        MESSAGE_CLOSE_CONNECTION => None,
         _ => unreachable!(),
     })
 }
