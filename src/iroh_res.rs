@@ -357,12 +357,12 @@ static SEND_SIZE: std::sync::atomic::Atomic<usize> = std::sync::atomic::Atomic::
 async fn send_data_rate(len: usize) {
     let mut tmr = SEND_TIMER.lock().await;
     if tmr.elapsed().as_millis() > TIMER_RATE * 1000 {
-        *tmr = std::time::Instant::now();
         let val = SEND_SIZE.swap(len, std::sync::atomic::Ordering::Relaxed);
         info!(
             "sending {:.4} bytes per second",
             val as f64 / tmr.elapsed().as_secs_f64()
         );
+        *tmr = std::time::Instant::now();
     } else {
         SEND_SIZE.fetch_add(len, std::sync::atomic::Ordering::Relaxed);
     }
@@ -376,12 +376,12 @@ static RECV_SIZE: std::sync::atomic::Atomic<usize> = std::sync::atomic::Atomic::
 async fn recv_data_rate(len: usize) {
     let mut tmr = RECV_TIMER.lock().await;
     if tmr.elapsed().as_millis() > TIMER_RATE * 1000 {
-        *tmr = std::time::Instant::now();
         let val = RECV_SIZE.swap(len, std::sync::atomic::Ordering::Relaxed);
         info!(
             "receiving {:.4} bytes per second",
             val as f64 / tmr.elapsed().as_secs_f64()
         );
+        *tmr = std::time::Instant::now();
     } else {
         RECV_SIZE.fetch_add(len, std::sync::atomic::Ordering::Relaxed);
     }
