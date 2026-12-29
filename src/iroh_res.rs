@@ -344,8 +344,9 @@ static SEND_TIMER: std::sync::LazyLock<Mutex<std::time::Instant>> =
 static SEND_SIZE: std::sync::atomic::Atomic<usize> = std::sync::atomic::Atomic::<usize>::new(0);
 #[cfg(feature = "data_rate")]
 async fn send_data_rate(len: usize) {
-    let tmr = SEND_TIMER.lock().await;
+    let mut tmr = SEND_TIMER.lock().await;
     if tmr.elapsed().as_millis() > TIMER_RATE * 1000 {
+        *tmr = std::time::Instant::now();
         let val = SEND_SIZE.swap(len, std::sync::atomic::Ordering::Relaxed);
         info!(
             "sending {:.4} bytes per second",
@@ -362,8 +363,9 @@ static RECV_TIMER: std::sync::LazyLock<Mutex<std::time::Instant>> =
 static RECV_SIZE: std::sync::atomic::Atomic<usize> = std::sync::atomic::Atomic::<usize>::new(0);
 #[cfg(feature = "data_rate")]
 async fn recv_data_rate(len: usize) {
-    let tmr = RECV_TIMER.lock().await;
+    let mut tmr = RECV_TIMER.lock().await;
     if tmr.elapsed().as_millis() > TIMER_RATE * 1000 {
+        *tmr = std::time::Instant::now();
         let val = RECV_SIZE.swap(len, std::sync::atomic::Ordering::Relaxed);
         info!(
             "receiving {:.4} bytes per second",
