@@ -51,5 +51,5 @@ fn on_exit<T: P2PMessage>(
     iroh: Res<IrohResource<T>>,
 ) {
     exit.read();
-    runtime.runtime.block_on(async { iroh.close().await });
+    runtime.block_on(async { iroh.close().await });
 }
