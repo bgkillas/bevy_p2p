@@ -7,7 +7,7 @@ use bevy_ecs::message::PopulatedMessageReader;
 use bevy_ecs::query::With;
 #[cfg(feature = "window")]
 use bevy_ecs::system::Single;
-use bevy_ecs::system::{Res, ResMut};
+use bevy_ecs::system::{If, Res, ResMut};
 #[cfg(feature = "window")]
 use bevy_window::{Window, WindowClosing};
 use std::marker::PhantomData;
@@ -62,7 +62,7 @@ impl<T: P2PMessage> Plugin for P2PPlugin<T> {
 fn on_window_close<T: P2PMessage>(
     mut exit: PopulatedMessageReader<WindowClosing>,
     runtime: Res<Runtime>,
-    mut iroh: ResMut<IrohResource<T>>,
+    mut iroh: If<ResMut<IrohResource<T>>>,
     _: Single<(), With<Window>>,
 ) {
     exit.read();
@@ -71,7 +71,7 @@ fn on_window_close<T: P2PMessage>(
 fn on_exit<T: P2PMessage>(
     mut exit: PopulatedMessageReader<AppExit>,
     runtime: Res<Runtime>,
-    mut iroh: ResMut<IrohResource<T>>,
+    mut iroh: If<ResMut<IrohResource<T>>>,
 ) {
     exit.read();
     runtime.block_on(async { iroh.close().await });
