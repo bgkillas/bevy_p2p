@@ -7,9 +7,10 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/bgkillas/bevy_p2p"
 
 [features]
-default=[]
+default=["window"]
 steam=["dep:steamworks"]
 data_rate=[]
+window=["dep:bevy_window"]
 
 [dependencies]
 steamworks = {version = "0.13.1", optional = true}
@@ -18,6 +19,7 @@ bevy_ecs = {version = "0.20.1", default-features = false}
 bevy_platform = {version = "0.20.1", default-features = false}
 bevy_app = {version = "0.20.1", default-features = false}
 bevy_log = {version = "0.20.1", default-features = false}
+bevy_window = {version = "0.20.1", default-features = false, optional = true, features = ["std"]}
 bitcode = {git = "https://github.com/SoftbearStudios/bitcode", branch = "custom_encoder"}
 rustc-hash = "2.1.5"
 zerocopy = "0.9.0-alpha.0"
@@ -25,7 +27,7 @@ bimap = "0.6.3"
 lz4_flex = { version = "1.0.1", default-features = false, features = ["std", "frame"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
-wasm-bindgen-futures = "0.4.81"
+wasm-bindgen-futures = "0.4.82"
 tokio_with_wasm = {version = "0.9.3", features = ["macros", "rt", "sync"]}
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]

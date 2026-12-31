@@ -32,6 +32,7 @@ pub struct IrohResource<T: P2PMessage> {
     peer_disconnects: Receiver<EndpointId>,
     peer_connected: Receiver<EndpointId>,
     pub my_id: EndpointId,
+    pub closed: bool,
 }
 pub struct IrohInner<T: P2PMessage> {
     pub alpn: &'static [u8],
@@ -137,7 +138,11 @@ fn remove_iroh<T: P2PMessage, E: Debug>(In(res): In<Result<(), E>>, mut commands
     commands.remove_resource::<IrohResource<T>>();
 }
 impl<T: P2PMessage> IrohResource<T> {
-    pub async fn close(&self) {
+    pub async fn close(&mut self) {
+        if self.closed {
+            return;
+        }
+        self.closed = true;
         let mut inner = self.inner.lock().await;
         for (_, conn) in inner.connections.values_mut() {
             send_close(conn).await.unwrap();
@@ -192,6 +197,7 @@ impl<T: P2PMessage> IrohResource<T> {
             peer_disconnects,
             peer_connected,
             my_id,
+            closed: false,
         })
     }
 }
