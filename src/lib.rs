@@ -1,5 +1,4 @@
 #![feature(mpmc_channel)]
-#![cfg_attr(feature = "data_rate", feature(generic_atomic))]
 
 mod coder;
 pub mod events;

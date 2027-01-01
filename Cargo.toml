@@ -9,7 +9,6 @@ repository = "https://github.com/bgkillas/bevy_p2p"
 [features]
 default=["window"]
 steam=["dep:steamworks"]
-data_rate=[]
 window=["dep:bevy_window"]
 
 [dependencies]

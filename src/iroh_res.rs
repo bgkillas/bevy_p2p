@@ -11,7 +11,10 @@ use bevy_log::info;
 use bimap::BiHashMap;
 use bitcode::{Buffer, Decode, Encode};
 use iroh::endpoint::presets::N0;
-use iroh::endpoint::{BindError, Connection, ReadExactError, RecvStream, SendStream, WriteError};
+use iroh::endpoint::{
+    BindError, Connection, ConnectionStats, Path, PathStats, ReadExactError, RecvStream,
+    SendStream, WriteError,
+};
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::{Endpoint, EndpointId};
 use lz4_flex::block::get_maximum_output_size;
@@ -144,8 +147,8 @@ impl<T: P2PMessage> IrohResource<T> {
         }
         self.closed = true;
         let mut inner = self.inner.lock().await;
-        for (_, conn) in inner.connections.values_mut() {
-            send_close(conn).await.unwrap();
+        for (_, send) in inner.connections.values_mut() {
+            send_close(send).await.unwrap();
         }
         inner.router.endpoint().close().await;
     }
@@ -269,6 +272,18 @@ impl<T: P2PMessage> IrohInner<T> {
             }
         }
     }
+    #[must_use]
+    pub fn stats(&self, endpoint: EndpointId) -> Option<(ConnectionStats, PathStats)> {
+        self.connections.get(&endpoint).and_then(|(conn, _)| {
+            Some((
+                conn.stats(),
+                conn.paths()
+                    .iter()
+                    .find(Path::is_selected)
+                    .map(|path| path.stats())?,
+            ))
+        })
+    }
     pub async fn broadcast(&mut self, compression: Compression, msg: &T) {
         if self.connections.is_empty() {
             return;
@@ -339,58 +354,14 @@ async fn send_msg(
             send.write_all(compressed_len.as_bytes()).await?;
             send.write_all(compression_buffer).await?;
             send.write_all(len.as_bytes()).await?;
-            #[cfg(feature = "data_rate")]
-            send_data_rate(compression_buffer.len()).await;
         }
         Compression::None => {
             send.write_all(&[MESSAGE_UNCOMPRESSED]).await?;
             send.write_all(len.as_bytes()).await?;
             send.write_all(bytes).await?;
-            #[cfg(feature = "data_rate")]
-            send_data_rate(bytes.len()).await;
         }
     }
     Ok(())
-}
-#[cfg(feature = "data_rate")]
-const TIMER_RATE: u128 = 4;
-#[cfg(feature = "data_rate")]
-static SEND_TIMER: std::sync::LazyLock<Mutex<std::time::Instant>> =
-    std::sync::LazyLock::new(|| Mutex::new(std::time::Instant::now()));
-#[cfg(feature = "data_rate")]
-static SEND_SIZE: std::sync::atomic::Atomic<usize> = std::sync::atomic::Atomic::<usize>::new(0);
-#[cfg(feature = "data_rate")]
-async fn send_data_rate(len: usize) {
-    let mut tmr = SEND_TIMER.lock().await;
-    if tmr.elapsed().as_millis() > TIMER_RATE * 1000 {
-        let val = SEND_SIZE.swap(len, std::sync::atomic::Ordering::Relaxed);
-        info!(
-            "sending {:.4} bytes per second",
-            val as f64 / tmr.elapsed().as_secs_f64()
-        );
-        *tmr = std::time::Instant::now();
-    } else {
-        SEND_SIZE.fetch_add(len, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-#[cfg(feature = "data_rate")]
-static RECV_TIMER: std::sync::LazyLock<Mutex<std::time::Instant>> =
-    std::sync::LazyLock::new(|| Mutex::new(std::time::Instant::now()));
-#[cfg(feature = "data_rate")]
-static RECV_SIZE: std::sync::atomic::Atomic<usize> = std::sync::atomic::Atomic::<usize>::new(0);
-#[cfg(feature = "data_rate")]
-async fn recv_data_rate(len: usize) {
-    let mut tmr = RECV_TIMER.lock().await;
-    if tmr.elapsed().as_millis() > TIMER_RATE * 1000 {
-        let val = RECV_SIZE.swap(len, std::sync::atomic::Ordering::Relaxed);
-        info!(
-            "receiving {:.4} bytes per second",
-            val as f64 / tmr.elapsed().as_secs_f64()
-        );
-        *tmr = std::time::Instant::now();
-    } else {
-        RECV_SIZE.fetch_add(len, std::sync::atomic::Ordering::Relaxed);
-    }
 }
 struct Protocol<T: P2PMessage> {
     pub sender: Sender<(Connection, SendStream, bool)>,
@@ -470,8 +441,6 @@ async fn receive_messege<'a, T: Decode<'a>>(
     let len = read_u32(recv).await? as usize;
     recv_buffer.resize(len, 0);
     recv.read_exact(recv_buffer).await?;
-    #[cfg(feature = "data_rate")]
-    recv_data_rate(len).await;
     Ok(match is_compressed {
         MESSAGE_UNCOMPRESSED => Some(buffer.decode(recv_buffer).unwrap()),
         MESSAGE_COMPRESSED => {
