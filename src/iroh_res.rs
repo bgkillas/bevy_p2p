@@ -87,10 +87,7 @@ pub(crate) fn on_connect<T: P2PMessage>(
     let peer = event.peer;
     let alpn = event.alpn;
     if let Some(iroh) = iroh_opt {
-        let inner = iroh.inner.clone();
-        runtime.spawn(async move {
-            inner.lock().await.connect(alpn, peer);
-        });
+        iroh.inner.blocking_lock().connect(alpn, peer);
     } else {
         runtime.spawn_hook(insert_iroh, async move {
             match IrohResource::<T>::bind(alpn).await {
@@ -475,7 +472,7 @@ pub(crate) fn receive_messages<T: P2PMessage>(
     mut commands: Commands,
 ) {
     let clone = iroh.inner.clone();
-    runtime.spawn(async move {
+    runtime.block_on(async move {
         clone.lock().await.update().await;
     });
     while let Ok((peer, message)) = iroh.messages.try_recv() {
